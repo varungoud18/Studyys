@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { supabase } from '../../services/supabase';
 import { fetchNotes, openNoteFile, reviewNote } from '../../services/library';
 import {
   ShieldAlert,
@@ -64,14 +65,33 @@ export const ModeratorPanel: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
 
   useEffect(() => {
-    setUsers(INITIAL_USERS);
-
     if (!isMock) {
+      supabase
+        .from('profiles')
+        .select('id, full_name, email, role, college')
+        .order('created_at', { ascending: true })
+        .then(({ data, error }) => {
+          if (error) {
+            alert(`Could not load users: ${error.message}`);
+            return;
+          }
+          setUsers((data || []).map((u: any) => ({
+            id: u.id,
+            name: u.full_name,
+            email: u.email,
+            role: u.role,
+            college: u.college || '-',
+          })));
+        });
+
       fetchNotes()
         .then((notes) => setQueue(notes.filter((n) => n.status === 'pending')))
         .catch((err) => alert(`Could not load the review queue: ${err.message}`));
       return;
     }
+
+    // Demo mode: sample accounts
+    setUsers(INITIAL_USERS);
 
     // Sync lists
     const storedLib = localStorage.getItem('studyys_library');
@@ -127,7 +147,14 @@ export const ModeratorPanel: React.FC = () => {
     alert('Document rejected.');
   };
 
-  const handleRoleChange = (id: string, newRole: 'student' | 'moderator' | 'admin') => {
+  const handleRoleChange = async (id: string, newRole: 'student' | 'moderator' | 'admin') => {
+    if (!isMock) {
+      const { error } = await supabase.rpc('set_user_role', { target: id, new_role: newRole });
+      if (error) {
+        alert(`Role change failed: ${error.message}`);
+        return;
+      }
+    }
     const updated = users.map((u) => u.id === id ? { ...u, role: newRole } : u);
     setUsers(updated);
     alert(`User role updated to ${newRole}.`);
@@ -286,8 +313,10 @@ export const ModeratorPanel: React.FC = () => {
                     <td className="py-3 text-right">
                       <select
                         value={user.role}
+                        disabled={!isMock && (profile?.role !== 'admin' || user.id === profile?.id)}
+                        title="Only admins can change other users' roles"
                         onChange={(e) => handleRoleChange(user.id, e.target.value as any)}
-                        className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none dark:text-slate-200"
+                        className="disabled:opacity-50 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none dark:text-slate-200"
                       >
                         <option value="student">Student</option>
                         <option value="moderator">Moderator</option>

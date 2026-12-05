@@ -10,7 +10,7 @@
 *   📝 **Quizzes**: Generated in batches of up to 15, with Easy, Medium and Hard levels and explanations. If AI generation fails, labelled sample questions are shown for supported subjects.
 *   🎴 **3D Flip Flashcards**: Generated in batches of up to 15, from a whole document or a custom topic. If AI generation fails, labelled sample cards are shown for supported topics.
 *   📚 **Campus Library**: Publish PDF notes, upvote, download and filter. Student submissions need moderator approval.
-*   🛡️ **Moderator Panel (prototype)**: The review queue uses the database. The user and role manager still shows sample data.
+*   🛡️ **Moderator Panel (prototype)**: Review library submissions and see registered users. Admins can change other users' roles.
 *   📊 **Academic Analytics**: Track study time distribution, quiz performance, and active subjects using responsive charts powered by Recharts.
 *   🌓 **Global Dark Mode**: Responsive light/dark theme system that respects student preferences and reduces eye strain during late-night study sessions.
 
@@ -150,7 +150,7 @@ VITE_GEMINI_API_KEY=your-google-gemini-api-key
 1. Create a project at [Supabase](https://supabase.com/).
 2. Open the **SQL Editor** tab in your dashboard.
 3. Paste the contents of `supabase_schema.sql` and click **Run**. This configures the schema, establishes Row Level Security (RLS) tables, and registers user signup triggers.
-4. Then run `supabase_library.sql` the same way to set up the Shared Library.
+4. Then run `supabase_library.sql` (Shared Library) and `supabase_admin.sql` (role management) the same way.
 
 ### 5. Launch the Server
 Start the local Vite development server:
@@ -168,7 +168,6 @@ UPDATE public.profiles SET role = 'moderator' WHERE email = 'person@example.com'
 ## ⚠️ Known Limitations
 *   The Gemini API key is included in the frontend bundle; API calls should move to a server function.
 *   No retrieval (RAG) or embeddings; large PDFs are sent whole.
-*   The user and role manager in the moderator panel is not connected to the database.
 *   Some access policies are broad or missing and need tightening.
 *   No automated tests.
 
