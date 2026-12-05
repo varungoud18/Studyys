@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { fetchNotes, openNoteFile, reviewNote } from '../../services/library';
 import {
   ShieldAlert,
   CheckCircle,
@@ -19,6 +20,7 @@ interface LibraryNote {
   subject: string;
   status: 'pending' | 'approved' | 'rejected';
   user_name: string;
+  file_path?: string;
 }
 
 interface UserAccount {
@@ -55,13 +57,22 @@ const INITIAL_USERS: UserAccount[] = [
 ];
 
 export const ModeratorPanel: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, isMock } = useAuth();
   const [queue, setQueue] = useState<LibraryNote[]>([]);
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [activeTab, setActiveTab] = useState<'queue' | 'users' | 'reports'>('queue');
   const [userSearch, setUserSearch] = useState('');
 
   useEffect(() => {
+    setUsers(INITIAL_USERS);
+
+    if (!isMock) {
+      fetchNotes()
+        .then((notes) => setQueue(notes.filter((n) => n.status === 'pending')))
+        .catch((err) => alert(`Could not load the review queue: ${err.message}`));
+      return;
+    }
+
     // Sync lists
     const storedLib = localStorage.getItem('studyys_library');
     if (storedLib) {
@@ -72,10 +83,22 @@ export const ModeratorPanel: React.FC = () => {
     } else {
       setQueue(INITIAL_QUEUE);
     }
-    setUsers(INITIAL_USERS);
-  }, []);
+  }, [isMock]);
+
+  const reviewInDatabase = async (id: string, status: 'approved' | 'rejected') => {
+    try {
+      await reviewNote(id, status);
+      setQueue((current) => current.filter((n) => n.id !== id));
+    } catch (err: any) {
+      alert(`Review failed: ${err.message}`);
+    }
+  };
 
   const handleApprove = (id: string) => {
+    if (!isMock) {
+      reviewInDatabase(id, 'approved');
+      return;
+    }
     // Update local state
     setQueue(queue.filter((n) => n.id !== id));
     
@@ -90,6 +113,10 @@ export const ModeratorPanel: React.FC = () => {
   };
 
   const handleReject = (id: string) => {
+    if (!isMock) {
+      reviewInDatabase(id, 'rejected');
+      return;
+    }
     setQueue(queue.filter((n) => n.id !== id));
     const storedLib = localStorage.getItem('studyys_library');
     if (storedLib) {
@@ -188,6 +215,14 @@ export const ModeratorPanel: React.FC = () => {
                   </div>
 
                   <div className="flex gap-2 self-end md:self-auto">
+                    {item.file_path && (
+                      <button
+                        onClick={() => openNoteFile(item.file_path!).catch((err) => alert(err.message))}
+                        className="text-brand-600 text-[10px] font-bold px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800"
+                      >
+                        Download PDF
+                      </button>
+                    )}
                     <button
                       onClick={() => handleReject(item.id)}
                       className="bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-[10px] font-bold px-3 py-1.5 rounded-lg transition dark:bg-slate-900 dark:hover:bg-red-950/20 dark:border-slate-800 dark:hover:border-red-900/50"

@@ -35,7 +35,7 @@ export const Profile: React.FC = () => {
 
     const loadStats = async () => {
       const read = (key: string) => JSON.parse(localStorage.getItem(key) || '[]');
-      // The shared library is stored in the browser in both modes
+      // Demo mode keeps the library in the browser
       const sampleIds = ['n-1', 'n-2', 'n-3'];
       const notes = read('studyys_library').filter(
         (n: any) => n.user_name === profile.full_name && !sampleIds.includes(n.id)
@@ -53,17 +53,18 @@ export const Profile: React.FC = () => {
         return;
       }
 
-      const [docs, attempts, questions] = await Promise.all([
+      const [docs, attempts, questions, shared] = await Promise.all([
         supabase.from('documents').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
         supabase.from('quiz_attempts').select('score').eq('user_id', profile.id),
         supabase.from('questions').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
+        supabase.from('library_notes').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
       ]);
       setStats({
         uploads: docs.count || 0,
         quizzes: attempts.data?.length || 0,
         questions: questions.count || 0,
         bestScore: Math.max(0, ...(attempts.data || []).map((a: any) => a.score)),
-        notes,
+        notes: shared.count || 0,
       });
     };
 

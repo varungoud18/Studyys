@@ -1,7 +1,7 @@
 # Technical Documentation: AI Study Assistant for Engineering Students
 
 ## 1. Abstract
-The AI Study Assistant is a specialized, collaborative, active-learning web platform engineered specifically for Computer Science and Engineering (CSE) students. Utilizing client-side document processing (PDF.js), the Google Gemini API, and Supabase Serverless PG, the application empowers students to digest dense textbooks, consult a virtual academic tutor, generate customized mock exams (MCQs), practice vocabulary via 3D interactive flashcards, and try a prototype shared library.
+The AI Study Assistant is a specialized, collaborative, active-learning web platform engineered specifically for Computer Science and Engineering (CSE) students. Utilizing client-side document processing (PDF.js), the Google Gemini API, and Supabase Serverless PG, the application empowers students to digest dense textbooks, consult a virtual academic tutor, generate customized mock exams (MCQs), practice vocabulary via 3D interactive flashcards, and share PDF notes in a moderated library.
 
 ---
 
@@ -38,7 +38,7 @@ The database uses a normalized PostgreSQL structure running under Supabase. The 
 - **`quizzes` & `quiz_questions`**: Test repositories and generated multiple choice items.
 - **`quiz_attempts`**: Track student records, scoring statistics, and correct answers.
 - **`flashcards`**: Vocabulary flip cards.
-- **`library_notes`**: Designed for shared notes with moderation (not yet connected to the UI).
+- **`library_notes`**: Shared PDF notes with moderation.
 
 ---
 
@@ -146,7 +146,7 @@ d:\studyys/
 **A:** TCP headers (20-60 bytes) include fields for connection tracking, sequencing, and flow control. UDP headers are small (8 bytes) and focus on low-latency delivery.
 
 ### Q15: How does the Shared Library moderate user submissions?
-**A:** It is a prototype: notes are marked `pending` and moderators approve or reject them, but everything is stored in the browser.
+**A:** Student notes are inserted as `pending`; moderators approve or reject them, and access rules enforce this in the database.
 
 ### Q16: What is the significance of the `activity_logs` table?
 **A:** It is defined for audit records but not yet used. Dashboard charts use `study_sessions` and `quiz_attempts`.

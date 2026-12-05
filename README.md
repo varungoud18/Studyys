@@ -9,8 +9,8 @@
 *   💬 **AI Academic Assistant**: Upload textbook or syllabus PDFs and ask questions. The extracted text of the whole document is sent to Gemini with the question. Page references and the confidence rating are reported by the model and are not verified.
 *   📝 **Quizzes**: Generated in batches of up to 15, with Easy, Medium and Hard levels and explanations. If AI generation fails, labelled sample questions are shown for supported subjects.
 *   🎴 **3D Flip Flashcards**: Generated in batches of up to 15, from a whole document or a custom topic. If AI generation fails, labelled sample cards are shown for supported topics.
-*   📚 **Campus Library (prototype)**: Publishing, upvoting, filters and approval flow. Data is stored only in the browser, so it is not shared between users yet.
-*   🛡️ **Moderator Panel (prototype)**: Review queue and role manager running on sample and browser-stored data. Changes are not saved to the database.
+*   📚 **Campus Library**: Publish PDF notes, upvote, download and filter. Student submissions need moderator approval.
+*   🛡️ **Moderator Panel (prototype)**: The review queue uses the database. The user and role manager still shows sample data.
 *   📊 **Academic Analytics**: Track study time distribution, quiz performance, and active subjects using responsive charts powered by Recharts.
 *   🌓 **Global Dark Mode**: Responsive light/dark theme system that respects student preferences and reduces eye strain during late-night study sessions.
 
@@ -43,7 +43,7 @@ Studyys/
 │   │   │   ├── Quiz.tsx    # MCQ Practice Arena
 │   │   │   └── Flashcards.tsx # Topic-focused 3D Flashcard Deck
 │   │   ├── library/        # Campus Library browser & note uploader
-│   │   ├── moderator/      # Review queue & user role manager (prototype)
+│   │   ├── moderator/      # Review queue & user role manager
 │   │   ├── analytics/      # Recharts overview charts & session tracking
 │   │   ├── profile/        # User account details and activity history
 │   │   └── NotFound.tsx    # 404 handler page
@@ -119,7 +119,7 @@ erDiagram
 3.  **`documents`**: Track uploaded PDF metadata, URLs, and extraction state.
 4.  **`document_chunks`**: Stores extracted text pages/segments, mapped back to the original PDF page number for citation lookup.
 5.  **`study_sessions`**: Logs student study activity, tracking study times and subjects for the dashboard stats.
-6.  **`library_notes`**: Designed for shared notes with moderator approval (not yet connected to the UI).
+6.  **`library_notes`**: Shared PDF notes with moderator approval.
 7.  **`activity_logs`**: Designed for audit records (not yet used by the app).
 
 ---
@@ -150,6 +150,7 @@ VITE_GEMINI_API_KEY=your-google-gemini-api-key
 1. Create a project at [Supabase](https://supabase.com/).
 2. Open the **SQL Editor** tab in your dashboard.
 3. Paste the contents of `supabase_schema.sql` and click **Run**. This configures the schema, establishes Row Level Security (RLS) tables, and registers user signup triggers.
+4. Then run `supabase_library.sql` the same way to set up the Shared Library.
 
 ### 5. Launch the Server
 Start the local Vite development server:
@@ -167,7 +168,7 @@ UPDATE public.profiles SET role = 'moderator' WHERE email = 'person@example.com'
 ## ⚠️ Known Limitations
 *   The Gemini API key is included in the frontend bundle; API calls should move to a server function.
 *   No retrieval (RAG) or embeddings; large PDFs are sent whole.
-*   Library and moderator screens are not connected to the database.
+*   The user and role manager in the moderator panel is not connected to the database.
 *   Some access policies are broad or missing and need tightening.
 *   No automated tests.
 

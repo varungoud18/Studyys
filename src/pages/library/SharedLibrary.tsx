@@ -1,6 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
+  SharedNote,
+  fetchNotes,
+  publishNote,
+  openNoteFile,
+  reviewNote,
+  upvoteNote,
+  countDownload,
+} from '../../services/library';
+import {
   FolderHeart,
   Search,
   ThumbsUp,
@@ -13,21 +22,6 @@ import {
   X,
   Badge,
 } from 'lucide-react';
-
-interface SharedNote {
-  id: string;
-  title: string;
-  description: string;
-  semester: number;
-  branch: string;
-  subject: string;
-  tags: string[];
-  upvotes: number;
-  downloads: number;
-  status: 'pending' | 'approved' | 'rejected';
-  user_name: string;
-  created_at: string;
-}
 
 const INITIAL_NOTES: SharedNote[] = [
   {
@@ -75,7 +69,7 @@ const INITIAL_NOTES: SharedNote[] = [
 ];
 
 export const SharedLibrary: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, isMock } = useAuth();
   const [notes, setNotes] = useState<SharedNote[]>([]);
   const [search, setSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState('All');
@@ -89,10 +83,32 @@ export const SharedLibrary: React.FC = () => {
   const [newSem, setNewSem] = useState(1);
   const [newSub, setNewSub] = useState('');
   const [newTags, setNewTags] = useState('');
+  const [newFile, setNewFile] = useState<File | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isStaff = profile?.role === 'moderator' || profile?.role === 'admin';
 
+  const showError = (err: any) => setErrorMsg(err?.message || 'Something went wrong. Please try again.');
+
+  const reload = () => fetchNotes().then(setNotes).catch(showError);
+
+  // Runs a database action, then refreshes the list
+  const run = async (action: () => Promise<void>) => {
+    setErrorMsg(null);
+    try {
+      await action();
+      await reload();
+    } catch (err) {
+      showError(err);
+    }
+  };
+
   useEffect(() => {
+    if (!isMock) {
+      reload();
+      return;
+    }
     const stored = localStorage.getItem('studyys_library');
     if (stored) {
       setNotes(JSON.parse(stored));
@@ -100,9 +116,13 @@ export const SharedLibrary: React.FC = () => {
       setNotes(INITIAL_NOTES);
       localStorage.setItem('studyys_library', JSON.stringify(INITIAL_NOTES));
     }
-  }, []);
+  }, [isMock]);
 
   const handleUpvote = (id: string) => {
+    if (!isMock) {
+      run(() => upvoteNote(id));
+      return;
+    }
     const updated = notes.map((n) =>
       n.id === id ? { ...n, upvotes: n.upvotes + 1 } : n
     );
@@ -110,7 +130,14 @@ export const SharedLibrary: React.FC = () => {
     localStorage.setItem('studyys_library', JSON.stringify(updated));
   };
 
-  const handleDownloadMock = (id: string, title: string) => {
+  const handleDownload = ({ id, title, file_path }: SharedNote) => {
+    if (!isMock) {
+      run(async () => {
+        await openNoteFile(file_path!);
+        await countDownload(id);
+      });
+      return;
+    }
     // Increment download count
     const updated = notes.map((n) =>
       n.id === id ? { ...n, downloads: n.downloads + 1 } : n
@@ -129,9 +156,19 @@ export const SharedLibrary: React.FC = () => {
     document.body.removeChild(link);
   };
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle || !newDesc || !newSub) return;
+    if (!newTitle || !newDesc || !newSub || !newFile || !profile) return;
+    setErrorMsg(null);
+
+    if (!newFile.name.toLowerCase().endsWith('.pdf')) {
+      setErrorMsg('Only PDF files are allowed.');
+      return;
+    }
+    if (newFile.size > 15 * 1024 * 1024) {
+      setErrorMsg('File size exceeds the 15 MB limit.');
+      return;
+    }
 
     const newNote: SharedNote = {
       id: `n-${Date.now()}`,
@@ -148,9 +185,23 @@ export const SharedLibrary: React.FC = () => {
       created_at: new Date().toISOString().split('T')[0],
     };
 
-    const updated = [newNote, ...notes];
-    setNotes(updated);
-    localStorage.setItem('studyys_library', JSON.stringify(updated));
+    if (isMock) {
+      const updated = [newNote, ...notes];
+      setNotes(updated);
+      localStorage.setItem('studyys_library', JSON.stringify(updated));
+    } else {
+      setPublishing(true);
+      try {
+        const { title, description, semester, branch, subject, tags, status } = newNote;
+        await publishNote(profile.id, { title, description, semester, branch, subject, tags, status }, newFile);
+        await reload();
+      } catch (err) {
+        showError(err);
+        return;
+      } finally {
+        setPublishing(false);
+      }
+    }
 
     // Close and reset
     setPublishModal(false);
@@ -158,6 +209,7 @@ export const SharedLibrary: React.FC = () => {
     setNewDesc('');
     setNewSub('');
     setNewTags('');
+    setNewFile(null);
 
     alert(
       isStaff
@@ -168,6 +220,10 @@ export const SharedLibrary: React.FC = () => {
 
   // Moderator actions
   const setNoteStatus = (id: string, status: 'approved' | 'rejected') => {
+    if (!isMock) {
+      run(() => reviewNote(id, status));
+      return;
+    }
     const updated = notes.map((n) => (n.id === id ? { ...n, status } : n));
     setNotes(updated);
     localStorage.setItem('studyys_library', JSON.stringify(updated));
@@ -182,7 +238,7 @@ export const SharedLibrary: React.FC = () => {
     const matchesSem = semFilter === 'All' || n.semester.toString() === semFilter;
     
     // Only show approved notes to students, moderators see pending too
-    const matchesStatus = isStaff ? true : n.status === 'approved';
+    const matchesStatus = isStaff || n.status === 'approved' || (!isMock && n.status === 'pending');
 
     return matchesSearch && matchesBranch && matchesSem && matchesStatus;
   });
@@ -207,6 +263,10 @@ export const SharedLibrary: React.FC = () => {
           <Plus className="w-4.5 h-4.5" /> Publish Notes
         </button>
       </div>
+
+      {errorMsg && !publishModal && (
+        <p className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold">{errorMsg}</p>
+      )}
 
       {/* Filters & Search */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 dark:bg-slate-900 dark:border-slate-800">
@@ -316,6 +376,8 @@ export const SharedLibrary: React.FC = () => {
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                ) : note.status === 'pending' ? (
+                  <span className="text-[10px] font-bold text-amber-600">Awaiting approval</span>
                 ) : (
                   <>
                     <button
@@ -325,7 +387,7 @@ export const SharedLibrary: React.FC = () => {
                       <ThumbsUp className="w-3 h-3 text-slate-400 dark:text-slate-500" /> {note.upvotes}
                     </button>
                     <button
-                      onClick={() => handleDownloadMock(note.id, note.title)}
+                      onClick={() => handleDownload(note)}
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-[10px] text-white hover:bg-slate-800 font-bold transition dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100"
                     >
                       <Download className="w-3 h-3" /> {note.downloads}
@@ -352,6 +414,21 @@ export const SharedLibrary: React.FC = () => {
             </div>
 
             <form onSubmit={handlePublish} className="space-y-4 text-xs">
+              {errorMsg && (
+                <p className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold">{errorMsg}</p>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">PDF File (max 15 MB)</label>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => setNewFile(e.target.files?.[0] || null)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200"
+                  required
+                />
+              </div>
+
               <div>
                 <label className="block font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Document Title</label>
                 <input
@@ -432,9 +509,10 @@ export const SharedLibrary: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full bg-gradient-brand text-white font-bold py-2.5 px-4 rounded-xl shadow-md hover:bg-brand-600 transition"
+                disabled={publishing}
+                className="disabled:opacity-50 w-full bg-gradient-brand text-white font-bold py-2.5 px-4 rounded-xl shadow-md hover:bg-brand-600 transition"
               >
-                Submit Notes for Verification
+                {publishing ? 'Uploading...' : 'Submit Notes for Verification'}
               </button>
             </form>
           </div>
