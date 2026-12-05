@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   SharedNote,
@@ -401,7 +402,7 @@ export const SharedLibrary: React.FC = () => {
       </div>
 
       {/* Publish Modal */}
-      {publishModal && (
+      {publishModal && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/60 backdrop-blur-sm" onClick={() => setPublishModal(false)} />
           
@@ -516,7 +517,8 @@ export const SharedLibrary: React.FC = () => {
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
