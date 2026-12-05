@@ -21,6 +21,7 @@ interface Flashcard {
   topic: string;
   isBookmarked: boolean;
   revisionCount: number;
+  documentId?: string | null; // empty for custom-topic cards
 }
 
 const DEFAULT_FLASHCARDS: Flashcard[] = [
@@ -62,6 +63,17 @@ export const Flashcards: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSampleDeck, setIsSampleDeck] = useState(false);
+
+  // The deck on screen belongs to the selected document, or to custom topics
+  const deckId = sourceType === 'pdf' ? selectedDocId || null : null;
+
+  // Demo mode: replace only this deck in storage and keep the others
+  const saveMockDeck = (deck: Flashcard[]) => {
+    const key = `studyys_${profile?.id}_flashcards`;
+    const others = JSON.parse(localStorage.getItem(key) || '[]')
+      .filter((card: Flashcard) => (card.documentId || null) !== deckId);
+    localStorage.setItem(key, JSON.stringify([...others, ...deck.map((card) => ({ ...card, documentId: deckId }))]));
+  };
 
   useEffect(() => {
     if (isMock) {
@@ -109,43 +121,51 @@ export const Flashcards: React.FC = () => {
   useEffect(() => {
     if (!profile) return;
 
+    setCards([]);
+    setCurrentIdx(0);
+    setIsFlipped(false);
+    setIsSampleDeck(false);
+    setErrorMsg(null);
+    if (sourceType === 'pdf' && !deckId) return;
+
     if (isMock) {
       const flashcardsKey = `studyys_${profile.id}_flashcards`;
-      const stored = localStorage.getItem(flashcardsKey);
-      if (stored) {
-        setCards(JSON.parse(stored));
-      } else {
-        setCards(DEFAULT_FLASHCARDS);
-        localStorage.setItem(flashcardsKey, JSON.stringify(DEFAULT_FLASHCARDS));
+      let stored = localStorage.getItem(flashcardsKey);
+      if (!stored) {
+        stored = JSON.stringify(DEFAULT_FLASHCARDS);
+        localStorage.setItem(flashcardsKey, stored);
       }
-    } else {
-      const fetchSupabaseCards = async () => {
-        try {
-          const { data, error } = await supabase
-            .from('flashcards')
-            .select('*')
-            .eq('user_id', profile.id);
-          if (error) throw error;
-          if (data && data.length > 0) {
-            setCards(data.map((c: any) => ({
-              id: c.id,
-              topic: c.topic,
-              question: c.question,
-              answer: c.answer,
-              isBookmarked: c.is_bookmarked,
-              revisionCount: c.revision_count || 0
-            })));
-          } else {
-            setCards(DEFAULT_FLASHCARDS);
-          }
-        } catch (err) {
-          console.error('Error loading flashcards from Supabase:', err);
-          setCards(DEFAULT_FLASHCARDS);
-        }
-      };
-      fetchSupabaseCards();
+      setCards(JSON.parse(stored).filter((card: Flashcard) => (card.documentId || null) === deckId));
+      return;
     }
-  }, [isMock, profile]);
+
+    let cancelled = false; // ignore a slow reply for a deck that is no longer selected
+    const fetchSupabaseCards = async () => {
+      try {
+        const query = supabase.from('flashcards').select('*').eq('user_id', profile.id);
+        const { data, error } = await (deckId
+          ? query.eq('document_id', deckId)
+          : query.is('document_id', null));
+        if (error) throw error;
+        if (cancelled) return;
+        setCards((data || []).map((c: any) => ({
+          id: c.id,
+          topic: c.topic,
+          question: c.question,
+          answer: c.answer,
+          isBookmarked: c.is_bookmarked,
+          revisionCount: c.revision_count || 0
+        })));
+      } catch (err) {
+        console.error('Error loading flashcards from Supabase:', err);
+        if (!cancelled) setErrorMsg('Could not load your flashcards.');
+      }
+    };
+    fetchSupabaseCards();
+    return () => {
+      cancelled = true;
+    };
+  }, [isMock, profile, sourceType, deckId]);
 
   const handleFlip = () => {
     setIsFlipped(!isFlipped);
@@ -183,8 +203,7 @@ export const Flashcards: React.FC = () => {
 
     if (isMock) {
       if (profile) {
-        const flashcardsKey = `studyys_${profile.id}_flashcards`;
-        localStorage.setItem(flashcardsKey, JSON.stringify(updated));
+        saveMockDeck(updated);
 
         // 1 minute of study session per flashcard revision
         const sessionsKey = `studyys_${profile.id}_study_sessions`;
@@ -237,8 +256,7 @@ export const Flashcards: React.FC = () => {
 
     if (isMock) {
       if (profile) {
-        const flashcardsKey = `studyys_${profile.id}_flashcards`;
-        localStorage.setItem(flashcardsKey, JSON.stringify(updated));
+        saveMockDeck(updated);
       }
     } else {
       if (profile && !id.startsWith('fc-gen') && !id.startsWith('fc-')) {
@@ -288,8 +306,8 @@ export const Flashcards: React.FC = () => {
             }
           }
         }
-        if (!contextText && selectedDoc) {
-          contextText = `Generate flashcards for ${selectedDoc.title} in subject ${selectedDoc.subject}`;
+        if (!contextText.trim()) {
+          throw new Error('No readable text was found in this PDF (it may be a scanned image). Try a PDF with selectable text.');
         }
       } else {
         contextText = `Custom Topic: ${customTopic || 'General Computer Science'}`;
@@ -308,19 +326,11 @@ export const Flashcards: React.FC = () => {
 
       if (isMock) {
         if (profile) {
-          const flashcardsKey = `studyys_${profile.id}_flashcards`;
-          if (append) {
-            const updated = [...cards, ...mappedCards];
-            setCards(updated);
-            localStorage.setItem(flashcardsKey, JSON.stringify(updated));
-            setCurrentIdx(cards.length);
-            setIsFlipped(false);
-          } else {
-            setCards(mappedCards);
-            localStorage.setItem(flashcardsKey, JSON.stringify(mappedCards));
-            setCurrentIdx(0);
-            setIsFlipped(false);
-          }
+          const updated = append ? [...cards, ...mappedCards] : mappedCards;
+          setCards(updated);
+          saveMockDeck(updated);
+          setCurrentIdx(append ? cards.length : 0);
+          setIsFlipped(false);
         }
       } else {
         if (profile) {

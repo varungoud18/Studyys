@@ -152,8 +152,8 @@ export const Quiz: React.FC = () => {
           }
         }
 
-        if (!contextText && selectedDoc) {
-          contextText = `Generate quiz about ${selectedDoc.title} in subject ${selectedDoc.subject}`;
+        if (!contextText.trim()) {
+          throw new Error('No readable text was found in this PDF (it may be a scanned image). Try a PDF with selectable text.');
         }
       } else {
         contextText = `Custom Topic: ${customTopic || 'General Computer Science'}`;
@@ -201,8 +201,8 @@ export const Quiz: React.FC = () => {
           }
         }
 
-        if (!contextText && selectedDoc) {
-          contextText = `Generate quiz about ${selectedDoc.title} in subject ${selectedDoc.subject}`;
+        if (!contextText.trim()) {
+          throw new Error('No readable text was found in this PDF (it may be a scanned image). Try a PDF with selectable text.');
         }
       } else {
         contextText = `Custom Topic: ${customTopic || 'General Computer Science'}`;
