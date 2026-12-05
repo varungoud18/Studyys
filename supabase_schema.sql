@@ -322,12 +322,15 @@ CREATE POLICY "Moderators can update/delete notes" ON public.library_notes
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role)
+  INSERT INTO public.profiles (id, email, full_name, role, college, branch, semester)
   VALUES (
     new.id,
     new.email,
     COALESCE(new.raw_user_meta_data->>'full_name', 'Student User'),
-    COALESCE(new.raw_user_meta_data->>'role', 'student')
+    'student', -- never trust a role sent by the client
+    new.raw_user_meta_data->>'college',
+    new.raw_user_meta_data->>'branch',
+    NULLIF(new.raw_user_meta_data->>'semester', '')::INT
   );
   RETURN NEW;
 END;
@@ -337,6 +340,30 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- =========================================================================
+-- TRIGGERS: BLOCK ROLE CHANGES AND SELF-ASSIGNED ROLES FROM THE APP
+-- =========================================================================
+-- Requests from the app run as 'anon' or 'authenticated'. To promote someone,
+-- run an UPDATE here in the SQL Editor.
+CREATE OR REPLACE FUNCTION public.protect_profile_role()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') THEN
+    IF TG_OP = 'INSERT' AND NEW.role IS DISTINCT FROM 'student' THEN
+      RAISE EXCEPTION 'New profiles must have the student role';
+    ELSIF TG_OP = 'UPDATE' AND NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'You are not allowed to change roles';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS protect_profile_role ON public.profiles;
+CREATE TRIGGER protect_profile_role
+  BEFORE INSERT OR UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_profile_role();
 
 -- =========================================================================
 -- STORAGE BUCKETS AND POLICIES SETUP

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { generateFlashcardsFromText, extractTopicsFromText } from '../../services/gemini';
+import { generateFlashcardsFromText } from '../../services/gemini';
 import { supabase } from '../../services/supabase';
 import {
   Layers,
@@ -56,13 +56,12 @@ export const Flashcards: React.FC = () => {
   const [selectedDocId, setSelectedDocId] = useState<string>('');
   const [sourceType, setSourceType] = useState<'pdf' | 'topic'>('pdf');
   const [customTopic, setCustomTopic] = useState('');
-  const [topics, setTopics] = useState<string[]>([]);
-  const [selectedTopic, setSelectedTopic] = useState<string>('');
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSampleDeck, setIsSampleDeck] = useState(false);
 
   useEffect(() => {
     if (isMock) {
@@ -106,46 +105,6 @@ export const Flashcards: React.FC = () => {
       fetchSupabaseDocs();
     }
   }, [isMock, profile]);
-
-  // Dynamically load topics when document is selected
-  useEffect(() => {
-    if (!selectedDocId || sourceType !== 'pdf') return;
-
-    const loadTopics = async () => {
-      try {
-        let fullText = '';
-        if (isMock) {
-          const filesKey = profile ? `studyys_${profile.id}_files` : 'studyys_files';
-          const stored = localStorage.getItem(filesKey);
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            const doc = parsed.find((d: any) => d.id === selectedDocId);
-            if (doc && doc.extracted_text) {
-              fullText = doc.extracted_text.map((p: any) => p.text).join('\n\n');
-            }
-          }
-        } else {
-          const { data: chunks } = await supabase
-            .from('document_chunks')
-            .select('chunk_text')
-            .eq('document_id', selectedDocId);
-          if (chunks) {
-            fullText = chunks.map((c: any) => c.chunk_text).join('\n\n');
-          }
-        }
-
-        const extracted = extractTopicsFromText(fullText);
-        setTopics(extracted);
-        if (extracted.length > 0) {
-          setSelectedTopic(extracted[0]);
-        }
-      } catch (err) {
-        console.error('Error loading topics:', err);
-      }
-    };
-
-    loadTopics();
-  }, [selectedDocId, documents, isMock, profile, sourceType]);
 
   useEffect(() => {
     if (!profile) return;
@@ -303,7 +262,8 @@ export const Flashcards: React.FC = () => {
     setLoading(true);
     try {
       let contextText = '';
-      const topicToGenerate = sourceType === 'pdf' ? selectedTopic : customTopic;
+      // For a document, cards cover the document itself, with no topic filter
+      const topicToGenerate = sourceType === 'pdf' ? '' : customTopic;
       
       if (sourceType === 'pdf') {
         const selectedDoc = documents.find((d) => d.id === selectedDocId);
@@ -336,6 +296,7 @@ export const Flashcards: React.FC = () => {
       }
 
       const generated = await generateFlashcardsFromText(contextText, topicToGenerate, 15);
+      setIsSampleDeck(generated.some(g => g.isSample));
       const mappedCards: Flashcard[] = generated.map((gc, index) => ({
         id: `fc-gen-${Date.now()}-${index}`,
         topic: gc.topic,
@@ -403,7 +364,7 @@ export const Flashcards: React.FC = () => {
       }
     } catch (err: any) {
       console.error(err);
-      setErrorMsg('Failed to generate flashcards.');
+      setErrorMsg(err?.message || 'Failed to generate flashcards.');
     } finally {
       setLoading(false);
     }
@@ -472,25 +433,6 @@ export const Flashcards: React.FC = () => {
                   </select>
                 )}
               </div>
-
-              {/* Topic Dropdown */}
-              <div className="w-full sm:w-52">
-                <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">
-                  Select Study Topic
-                </label>
-                <select
-                  value={selectedTopic}
-                  onChange={(e) => setSelectedTopic(e.target.value)}
-                  disabled={topics.length === 0}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-xs bg-white dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 disabled:opacity-50"
-                >
-                  {topics.map((top, idx) => (
-                    <option key={idx} value={top}>
-                      {top}
-                    </option>
-                  ))}
-                </select>
-              </div>
             </div>
           ) : (
             <div className="w-full sm:w-80">
@@ -509,14 +451,20 @@ export const Flashcards: React.FC = () => {
 
           <button
             onClick={() => generateNewDeck(false)}
-            disabled={loading || (sourceType === 'pdf' ? (documents.length === 0 || topics.length === 0) : !customTopic.trim())}
+            disabled={loading || (sourceType === 'pdf' ? documents.length === 0 : !customTopic.trim())}
             className="bg-gradient-brand text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.98] disabled:opacity-50 mt-1 xl:mt-4"
           >
             <Sparkles className="w-4 h-4 text-amber-300" />
-            {loading ? 'Recompiling...' : 'Generate 15 Cards'}
+            {loading ? 'Recompiling...' : 'Generate Cards'}
           </button>
         </div>
       </div>
+
+      {isSampleDeck && (
+        <p className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold">
+          AI generation is unavailable. These are built-in sample cards, not cards from your material.
+        </p>
+      )}
 
       {errorMsg && (
         <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold max-w-xl mx-auto">
@@ -537,7 +485,7 @@ export const Flashcards: React.FC = () => {
           <Layers className="w-12 h-12 text-slate-300 dark:text-slate-700 mx-auto mb-3" />
           <p className="text-sm font-bold text-slate-500 dark:text-slate-400">No Flashcards Yet</p>
           <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 max-w-xs mx-auto">
-            Select a document & topic from the header or enter a Custom Topic, and click "Generate 15 Cards" to build a deck.
+            Select a document from the header or enter a Custom Topic, and click "Generate Cards" to build a deck.
           </p>
         </div>
       ) : (
@@ -648,7 +596,7 @@ export const Flashcards: React.FC = () => {
             className="w-full bg-gradient-brand text-white font-bold py-3 rounded-xl text-xs shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5"
           >
             <Sparkles className="w-4 h-4 text-amber-300" />
-            Generate 15 More Cards for "{sourceType === 'pdf' ? selectedTopic : customTopic}"
+            Generate More Cards {sourceType === 'pdf' ? 'from this Document' : `for "${customTopic}"`}
           </button>
         </div>
       )}

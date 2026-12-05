@@ -1,7 +1,7 @@
 # Technical Documentation: AI Study Assistant for Engineering Students
 
 ## 1. Abstract
-The AI Study Assistant is a specialized, collaborative, active-learning web platform engineered specifically for Computer Science and Engineering (CSE) students. Utilizing client-side document processing (PDF.js), LangChain.js text segmentation, Google Gemini 1.5 Flash LLM, and Supabase Serverless PG, the application empowers students to digest dense textbooks, consult a virtual academic tutor, generate customized mock exams (MCQs), practice vocabulary via 3D interactive flashcards, and share peer-reviewed study sheets.
+The AI Study Assistant is a specialized, collaborative, active-learning web platform engineered specifically for Computer Science and Engineering (CSE) students. Utilizing client-side document processing (PDF.js), the Google Gemini API, and Supabase Serverless PG, the application empowers students to digest dense textbooks, consult a virtual academic tutor, generate customized mock exams (MCQs), practice vocabulary via 3D interactive flashcards, and try a prototype shared library.
 
 ---
 
@@ -15,11 +15,11 @@ The AI Study Assistant is a specialized, collaborative, active-learning web plat
        |  React 18, TypeScript, Tailwind CSS, Recharts, Router  |
        +-------+--------------------+-------------------+-------+
                |                    |                   |
-               | (Auth/Query/DB)    | (Parse/Chunk)     | (Prompt/Tutor)
+               | (Auth/Query/DB)    | (Parse Text)      | (Prompt/Tutor)
                v                    v                   v
       +--------+---------+   +------+------+   +--------+--------+
       |  SUPABASE CLOUD  |   |   PDF.JS    |   |  GOOGLE GEMINI  |
-      |  Auth & Postgres |   | Client-Side |   |  1.5 Flash API  |
+      |  Auth & Postgres |   | Client-Side |   |  API            |
       |  Storage Buckets |   | Text Parser |   |   (AI Studio)   |
       +------------------+   +-------------+   +-----------------+
 ```
@@ -33,12 +33,12 @@ The database uses a normalized PostgreSQL structure running under Supabase. The 
 - **`profiles`**: Syncs with Supabase Auth users. Maintains roles (`student`, `moderator`, `admin`).
 - **`subjects`**: Course index (e.g., CSE-302 Operating Systems).
 - **`documents`**: PDF materials metadata including URL paths, pages, and parsing statuses.
-- **`document_chunks`**: Segmented document snippets used to feed relevant context to the Gemini LLM.
+- **`document_chunks`**: Extracted text, one row per page, used to feed relevant context to the Gemini LLM.
 - **`questions`**: Conversations history between students and Gemini.
 - **`quizzes` & `quiz_questions`**: Test repositories and generated multiple choice items.
 - **`quiz_attempts`**: Track student records, scoring statistics, and correct answers.
 - **`flashcards`**: Vocabulary flip cards.
-- **`library_notes`**: Crowd-sourced materials awaiting approval by moderators.
+- **`library_notes`**: Designed for shared notes with moderation (not yet connected to the UI).
 
 ---
 
@@ -93,11 +93,11 @@ d:\studyys/
 
 ---
 
-## 7. AI Retrieval & Chat Workflow
+## 7. AI Chat Workflow
 1. **Extraction:** The user uploads a PDF. PDF.js processes the binary stream and extracts textual content page-by-page.
-2. **Chunking:** The text is segmented into overlapping blocks of ~1,000 characters.
-3. **Retrieval:** When a student asks a question, matching chunks are identified using text similarity algorithms.
-4. **LLM Synthesis:** The matching chunks, question, and difficulty level are formatted into a prompt and sent to Gemini, which returns a structured answer.
+2. **Storage:** The text is saved one row per page.
+3. **Context:** When a student asks a question, all pages of the selected document are joined. There is no similarity search or embeddings.
+4. **LLM Synthesis:** The text and question are sent to Gemini, which returns a structured answer.
 
 ---
 
@@ -119,19 +119,19 @@ d:\studyys/
 **A:** It parses PDF files client-side, reading pages, rendering canvas layouts, and extracting text lines to avoid server-side document processing bottlenecks.
 
 ### Q6: What is a "chunk" and why is text chunking necessary for LLM generation?
-**A:** Large Language Models have context length limits and pricing variables. Segmenting a 200-page book into smaller, overlapping chunks allows the app to send only the most relevant sections of text as context for the query.
+**A:** Large Language Models have context length limits and pricing variables. Splitting a book into smaller chunks makes it possible to send only relevant sections. This app currently stores one chunk per page but sends all of them.
 
 ### Q7: Explain the retrieval strategy implemented in the Ask AI component.
-**A:** The system locates text chunks containing terms that match the user's question, package them as context, and queries the LLM to get a grounded answer based on the document's content.
+**A:** There is no retrieval step yet. All page text of the selected document is sent as context. Retrieval with embeddings is a planned improvement.
 
 ### Q8: How does the Google Gemini API interface with the React frontend?
-**A:** It uses the `@google/generative-ai` package to send prompts containing the retrieved text chunks, user query, and formatting constraints directly to the `gemini-1.5-flash` model.
+**A:** It uses the `@google/generative-ai` package to send prompts containing the document text, user query, and formatting instructions from the browser to an available Gemini model.
 
 ### Q9: How do you prevent LLM "hallucinations" in the Ask AI chat?
-**A:** The prompt instructs the model to answer the query *only* using the provided text context. If the answer is not in the text, the model states that it cannot find the information in the document.
+**A:** This is only partly addressed. The prompt asks the model to use the notes but also allows general knowledge, and answers are not verified.
 
 ### Q10: How are multiple-choice quiz questions generated using AI?
-**A:** The system sends document context to Gemini and instructs it to output a structured JSON array containing 10 MCQs, each with options, the correct answer index, and an explanation.
+**A:** The system sends document context to Gemini and instructs it to output a structured JSON array containing 15 MCQs, each with options, the correct answer index, and an explanation.
 
 ### Q11: Explain the purpose of Row Level Security (RLS) in Supabase.
 **A:** RLS prevents users from accessing or modifying other users' database rows. For example, a student can read only their own documents because of the query check: `auth.uid() = user_id`.
@@ -146,10 +146,10 @@ d:\studyys/
 **A:** TCP headers (20-60 bytes) include fields for connection tracking, sequencing, and flow control. UDP headers are small (8 bytes) and focus on low-latency delivery.
 
 ### Q15: How does the Shared Library moderate user submissions?
-**A:** New notes are uploaded with a status of `pending`. Moderators approve or reject these submissions from their dashboard, making approved notes public in the library.
+**A:** It is a prototype: notes are marked `pending` and moderators approve or reject them, but everything is stored in the browser.
 
 ### Q16: What is the significance of the `activity_logs` table?
-**A:** It tracks user actions (e.g., logging in, taking quizzes, uploading PDFs) to generate study activity metrics and charts on the user's dashboard.
+**A:** It is defined for audit records but not yet used. Dashboard charts use `study_sessions` and `quiz_attempts`.
 
 ### Q17: What charting library is used, and what does it visualize?
 **A:** Recharts is used to build responsive charts displaying study hours, quiz scores, and subject distribution statistics.
@@ -173,7 +173,7 @@ d:\studyys/
 **A:** Skeletons mimic the layout of cards, tables, and charts using grey placeholders animated with a pulsing effect. Empty states use friendly icons and instructions to guide users on what to do next.
 
 ### Q24: What is the purpose of the `.env` file?
-**A:** It stores sensitive API endpoints and access keys separate from the codebase, preventing credentials from being exposed in public code repositories.
+**A:** It stores sensitive API endpoints and access keys separate from the codebase, keeping them out of the repository. `VITE_` variables are still visible in the built frontend, so they do not protect secrets from users.
 
 ### Q25: How does the "Mock Sandbox" benefit development?
 **A:** It lets developers test frontend features, routing, and UI components locally without needing an active database connection or API key.
@@ -190,5 +190,5 @@ d:\studyys/
 ### Q29: What future scopes exist for this project?
 **A:** Adding real-time voice consultations, support for engineering diagrams using vision models, and collaborative study rooms.
 
-### Q30: Why is Gemini 1.5 Flash selected over other models?
+### Q30: Why use a Gemini Flash model?
 **A:** It features a large context window, fast processing speeds, and low latency, making it ideal for client-side chat and analysis tasks.

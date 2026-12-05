@@ -166,7 +166,7 @@ export const Quiz: React.FC = () => {
       setQuizState('active');
     } catch (err: any) {
       console.error(err);
-      setErrorMsg('Failed to generate quiz. Please verify your connection/API key and try again.');
+      setErrorMsg(err?.message || 'Failed to generate quiz. Please try again.');
       setQuizState('config');
     }
   };
@@ -209,13 +209,19 @@ export const Quiz: React.FC = () => {
       }
 
       const generated = await generateQuizFromText(contextText, difficulty, 15);
-      const updatedQuestions = [...questions, ...generated];
+      const fresh = generated.filter(g => !questions.some(q => q.question_text === g.question_text));
+      if (fresh.length === 0) {
+        setErrorMsg('No more new questions are available.');
+        setQuizState('result');
+        return;
+      }
+      const updatedQuestions = [...questions, ...fresh];
       setQuestions(updatedQuestions);
       setCurrentIdx(questions.length); // Start at first new question
       setQuizState('active');
     } catch (err: any) {
       console.error(err);
-      setErrorMsg('Failed to generate additional questions.');
+      setErrorMsg(err?.message || 'Failed to generate additional questions.');
       setQuizState('result');
     }
   };
@@ -461,7 +467,7 @@ export const Quiz: React.FC = () => {
               disabled={sourceType === 'pdf' ? documents.length === 0 : !customTopic.trim()}
               className="w-full bg-gradient-brand text-white font-bold py-3 px-4 rounded-xl shadow-lg hover:shadow-xl active:scale-95 transition flex items-center justify-center gap-2 text-sm disabled:opacity-50"
             >
-              <span>Generate Quiz (15 MCQs)</span>
+              <span>Generate Quiz</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -477,6 +483,12 @@ export const Quiz: React.FC = () => {
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200 animate-pulse">Assembling MCQs using Gemini...</p>
           <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Applying difficulty rules and explanations...</p>
         </div>
+      )}
+
+      {(quizState === 'active' || quizState === 'result') && questions.some(q => q.isSample) && (
+        <p className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold">
+          AI generation is unavailable. These include built-in sample questions, not questions from your material.
+        </p>
       )}
 
       {quizState === 'active' && questions.length > 0 && (
@@ -558,6 +570,8 @@ export const Quiz: React.FC = () => {
               Your results have been synced to your dashboard and study history metrics.
             </p>
 
+            {errorMsg && <p className="text-xs text-red-600 font-semibold">{errorMsg}</p>}
+
             <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
               <button
                 onClick={resetQuiz}
@@ -569,7 +583,7 @@ export const Quiz: React.FC = () => {
                 onClick={loadMoreQuestions}
                 className="bg-gradient-brand text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-sm active:scale-95"
               >
-                <Brain className="w-4 h-4" /> Generate 15 More Questions
+                <Brain className="w-4 h-4" /> Generate More Questions
               </button>
             </div>
           </div>

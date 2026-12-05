@@ -239,6 +239,7 @@ export interface QuizQuestion {
   options: string[];
   correct_option_index: number;
   explanation: string;
+  isSample?: boolean; // built-in question, not generated from the user's material
 }
 
 // Extract topics from document text
@@ -582,6 +583,14 @@ const BUILTIN_QUIZ_POOL: QuizQuestion[] = [
   }
 ];
 
+// Positions of each subject inside BUILTIN_QUIZ_POOL
+const SAMPLE_AREAS = [
+  { start: 0, end: 10, keywords: /operating system|\bprocess|\bthread|deadlock|semaphore|scheduling|paging|virtual memory/i },
+  { start: 10, end: 20, keywords: /data structure|binary (search )?tree|sorting|hash table|linked list/i },
+  { start: 20, end: 30, keywords: /\bnetwork|\btcp\b|\budp\b|\bprotocol|\bosi\b|\brouting/i },
+  { start: 30, end: 35, keywords: /database|\bsql\b|normal form|\bdbms\b/i },
+];
+
 export const generateQuizFromText = async (
   contextText: string,
   difficulty: 'easy' | 'medium' | 'hard',
@@ -625,51 +634,29 @@ export const generateQuizFromText = async (
     }
   }
 
-  // Combine with our premium local pool to ensure we hit the 50 questions target
-  const pool = [...BUILTIN_QUIZ_POOL];
-  
-  // Filter local pool based on matching words in contextText to make them contextual!
-  let contextualPool = pool;
-  if (contextText && contextText.trim().length > 10) {
-    const lowercaseContext = contextText.toLowerCase();
-    contextualPool = pool.filter(q => {
-      // Check if question text or options contain words from our PDF content
-      const words = q.question_text.toLowerCase().split(/\s+/);
-      return words.some(word => word.length > 4 && lowercaseContext.includes(word));
-    });
-
-    // If matching yields too few questions, merge back to full pool
-    if (contextualPool.length < count) {
-      const remaining = pool.filter(q => !contextualPool.includes(q));
-      contextualPool = [...contextualPool, ...remaining];
-    }
+  // AI questions are returned as they are, never mixed with built-in ones
+  if (Array.isArray(questions) && questions.length > 0) {
+    return questions.slice(0, count);
   }
 
-  // Shuffle pool to return a fresh variety of questions
-  contextualPool.sort(() => Math.random() - 0.5);
+  // Offline samples: only from subject areas that the text actually mentions
+  const text = contextText.replace(/^Custom Topic:/, '');
+  const samples = SAMPLE_AREAS
+    .filter(area => area.keywords.test(text))
+    .flatMap(area => BUILTIN_QUIZ_POOL.slice(area.start, area.end));
 
-  // Take elements to build up to the requested count
-  const resultQuestions = [...questions];
-  for (let i = 0; i < contextualPool.length && resultQuestions.length < count; i++) {
-    // Avoid duplicates
-    if (!resultQuestions.some(rq => rq.question_text === contextualPool[i].question_text)) {
-      resultQuestions.push(contextualPool[i]);
-    }
+  if (samples.length === 0) {
+    throw new Error('AI generation is unavailable and there are no sample questions for this subject.');
   }
 
-  // If still under count (which shouldn't happen with our 60+ pool), duplicate with slight edits or pad
-  while (resultQuestions.length < count) {
-    const idx = Math.floor(Math.random() * pool.length);
-    resultQuestions.push({
-      ...pool[idx],
-      question_text: `[Revision] ${pool[idx].question_text}`
-    });
-  }
-
-  return resultQuestions.slice(0, count);
+  return samples
+    .sort(() => Math.random() - 0.5)
+    .slice(0, count)
+    .map(q => ({ ...q, isSample: true }));
 };
 
 export interface GeneratedFlashcard {
+  isSample?: boolean;
   question: string;
   answer: string;
   topic: string;
@@ -789,44 +776,26 @@ export const generateFlashcardsFromText = async (
     }
   }
 
-  // Filter pool based on selectedTopic
-  let pool = [...BUILTIN_FLASHCARD_POOL];
-  if (selectedTopic && selectedTopic !== 'General Core' && selectedTopic !== 'Key Concepts') {
-    const topicLower = selectedTopic.toLowerCase();
-    pool = pool.filter(c => c.topic.toLowerCase().includes(topicLower) || topicLower.includes(c.topic.toLowerCase()));
-    
-    // If specific topic pool is too small, mix in standard matches
-    if (pool.length < count) {
-      const additional = BUILTIN_FLASHCARD_POOL.filter(c => !pool.includes(c));
-      pool = [...pool, ...additional];
-    }
+  // AI cards are returned as they are, never mixed with built-in ones
+  if (Array.isArray(cards) && cards.length > 0) {
+    return cards.slice(0, count);
   }
 
-  // Shuffle pool
-  pool.sort(() => Math.random() - 0.5);
+  // Offline samples: only cards that really belong to the topic, keeping their own labels
+  const wanted = (selectedTopic || '').trim().toLowerCase();
+  const matches = wanted.length < 3 ? [] : BUILTIN_FLASHCARD_POOL.filter(c => {
+    const topic = c.topic.toLowerCase();
+    return topic.includes(wanted) || wanted.includes(topic);
+  });
 
-  // Take elements to build up to the requested count
-  const resultCards = [...cards];
-  for (let i = 0; i < pool.length && resultCards.length < count; i++) {
-    // Avoid duplicate questions
-    if (!resultCards.some(rc => rc.question === pool[i].question)) {
-      resultCards.push({
-        ...pool[i],
-        // Override topic with selected topic if requested
-        topic: selectedTopic || pool[i].topic
-      });
-    }
+  if (matches.length === 0) {
+    throw new Error(wanted
+      ? 'AI generation is unavailable and there are no sample cards for this topic.'
+      : 'AI generation failed, so no cards could be made from your document. Check your Gemini API key and try again.');
   }
 
-  // Pad if still under target count
-  while (resultCards.length < count) {
-    const idx = Math.floor(Math.random() * BUILTIN_FLASHCARD_POOL.length);
-    resultCards.push({
-      ...BUILTIN_FLASHCARD_POOL[idx],
-      topic: selectedTopic || BUILTIN_FLASHCARD_POOL[idx].topic,
-      question: `[Core review] ${BUILTIN_FLASHCARD_POOL[idx].question}`
-    });
-  }
-
-  return resultCards.slice(0, count);
+  return matches
+    .sort(() => Math.random() - 0.5)
+    .slice(0, count)
+    .map(c => ({ ...c, isSample: true }));
 };

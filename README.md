@@ -1,16 +1,16 @@
 # 🎓 Studyys — AI-Powered Study Assistant for Engineering Students
 
-**Studyys** is a premium, production-grade academic study portal designed specifically for Computer Science & Engineering (CSE) students. By uploading textbook chapters, syllabus guides, or lecture notes, students can leverage the **Google Gemini 1.5 Flash API** to get smart document explanations, auto-compile multiple-choice quizzes, study using interactive 3D flashcards, and share vetted notes in a moderated library.
+**Studyys** is a study assistant web app, built as a student project, for Computer Science & Engineering (CSE) students. By uploading textbook chapters, syllabus guides, or lecture notes, students can use the **Google Gemini API** to get document explanations, generate multiple-choice quizzes and study with 3D flashcards. It also includes a prototype shared library.
 
 ---
 
 ## 🌟 Key Product Features
 
-*   💬 **AI Academic Assistant**: Upload textbook or syllabus PDFs. Query complex formulas, code snippets, or definitions. The AI answers using contextual document chunks, displays page references, and provides a confidence rating. It automatically handles general-knowledge questions even if they fall outside the document context.
-*   📝 **Dynamic 50-Question Quizzes**: Automatically compile custom exams from your study materials. Features academic difficulty levels (Easy, Medium, Hard), a timer, progress metrics, correct/incorrect highlighting, and explanation dialogues. Includes a **"Generate 50 More"** continuation prompt on completion.
-*   🎴 **3D Flip Flashcards**: Practice active recall with beautiful 3D card flipping transitions. Supports document-wide topic extraction (e.g. CPU Scheduling, Memory Management, Trees, Databases) to let you study specific subjects, and lets you dynamically generate 50 more cards for the selected topic.
-*   📚 **Vetted Campus Library**: Share your notes, study guides, and cheat sheets with fellow students. Includes upvoting, semester/subject filters, and a submission approval flow.
-*   🛡️ **Student-Moderator Panel**: Authorized student-moderators can review library uploads, manage community roles (Student, Moderator, Admin), and track audit logs.
+*   💬 **AI Academic Assistant**: Upload textbook or syllabus PDFs and ask questions. The extracted text of the whole document is sent to Gemini with the question. Page references and the confidence rating are reported by the model and are not verified.
+*   📝 **Quizzes**: Generated in batches of up to 15, with Easy, Medium and Hard levels and explanations. If AI generation fails, labelled sample questions are shown for supported subjects.
+*   🎴 **3D Flip Flashcards**: Generated in batches of up to 15, from a whole document or a custom topic. If AI generation fails, labelled sample cards are shown for supported topics.
+*   📚 **Campus Library (prototype)**: Publishing, upvoting, filters and approval flow. Data is stored only in the browser, so it is not shared between users yet.
+*   🛡️ **Moderator Panel (prototype)**: Review queue and role manager running on sample and browser-stored data. Changes are not saved to the database.
 *   📊 **Academic Analytics**: Track study time distribution, quiz performance, and active subjects using responsive charts powered by Recharts.
 *   🌓 **Global Dark Mode**: Responsive light/dark theme system that respects student preferences and reduces eye strain during late-night study sessions.
 
@@ -40,10 +40,10 @@ Studyys/
 │   │   ├── dashboard/      # Summary dashboard, statistics, & quick actions
 │   │   ├── study/          # Core Study Workspaces
 │   │   │   ├── AskAI.tsx   # Document-aware Chat Workspace
-│   │   │   ├── Quiz.tsx    # 50-Question MCQ Practice Arena
+│   │   │   ├── Quiz.tsx    # MCQ Practice Arena
 │   │   │   └── Flashcards.tsx # Topic-focused 3D Flashcard Deck
 │   │   ├── library/        # Campus Library browser & note uploader
-│   │   ├── moderator/      # Review queue, audit log, & user role manager
+│   │   ├── moderator/      # Review queue & user role manager (prototype)
 │   │   ├── analytics/      # Recharts overview charts & session tracking
 │   │   ├── profile/        # User account details and activity history
 │   │   └── NotFound.tsx    # 404 handler page
@@ -71,7 +71,7 @@ erDiagram
     profiles ||--o{ study_sessions : "tracks"
     profiles ||--o{ library_notes : "shares"
     subjects ||--o{ library_notes : "categorizes"
-    profiles ||--o{ audit_logs : "records"
+    profiles ||--o{ activity_logs : "records"
     
     profiles {
         uuid id PK
@@ -92,7 +92,7 @@ erDiagram
         uuid subject_id FK
         uuid user_id FK
         text status "processing | completed | failed"
-        text file_url
+        text file_path
         timestamp created_at
     }
     document_chunks {
@@ -100,17 +100,16 @@ erDiagram
         uuid document_id FK
         text chunk_text
         integer page_number
-        vector embedding "1536d (optional)"
     }
     library_notes {
         uuid id PK
         text title
         text description
-        text file_url
+        text file_path
         uuid subject_id FK
-        uuid uploader_id FK
-        boolean is_approved
-        integer upvotes
+        uuid user_id FK
+        text status "pending | approved | rejected"
+        integer upvotes_count
     }
 ```
 
@@ -120,8 +119,8 @@ erDiagram
 3.  **`documents`**: Track uploaded PDF metadata, URLs, and extraction state.
 4.  **`document_chunks`**: Stores extracted text pages/segments, mapped back to the original PDF page number for citation lookup.
 5.  **`study_sessions`**: Logs student study activity, tracking study times and subjects for the dashboard stats.
-6.  **`library_notes`**: Vetted documents uploaded to the campus repository, requiring moderator approval.
-7.  **`audit_logs`**: Logs moderator operations (approving files, changing user roles) for administrative accountability.
+6.  **`library_notes`**: Designed for shared notes with moderator approval (not yet connected to the UI).
+7.  **`activity_logs`**: Designed for audit records (not yet used by the app).
 
 ---
 
@@ -145,7 +144,7 @@ VITE_GEMINI_API_KEY=your-google-gemini-api-key
 ```
 
 > [!TIP]
-> **Mock Sandbox Mode:** If no environment credentials are provided (or left as placeholders), the portal automatically operates in **Mock Sandbox Mode**. This runs offline with local storage databases, mock PDF parsers, and a comprehensive Gemini simulator—perfect for grading, testing, or offline development.
+> **Mock Sandbox Mode:** If no environment credentials are provided (or left as placeholders), the portal automatically operates in **Mock Sandbox Mode**. Data is kept in local storage. Without a Gemini key, built-in sample answers are used.
 
 ### 4. Supabase Setup
 1. Create a project at [Supabase](https://supabase.com/).
@@ -158,6 +157,19 @@ Start the local Vite development server:
 npm run dev
 ```
 Open your browser and navigate to `http://localhost:5173`.
+
+### 6. Roles
+Every new account is a **student**. To promote someone, run this in the Supabase SQL Editor:
+```sql
+UPDATE public.profiles SET role = 'moderator' WHERE email = 'person@example.com';
+```
+
+## ⚠️ Known Limitations
+*   The Gemini API key is included in the frontend bundle; API calls should move to a server function.
+*   No retrieval (RAG) or embeddings; large PDFs are sent whole.
+*   Library and moderator screens are not connected to the database.
+*   Some access policies are broad or missing and need tightening.
+*   No automated tests.
 
 ---
 

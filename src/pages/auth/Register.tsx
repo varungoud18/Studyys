@@ -3,14 +3,13 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as zod from 'zod';
-import { useAuth, UserRole } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { GraduationCap, Lock, Mail, User, AlertCircle, ArrowRight, BookOpen, Building, Hash } from 'lucide-react';
 
 const registerSchema = zod.object({
   fullName: zod.string().min(2, 'Name must be at least 2 characters long'),
   email: zod.string().email('Please enter a valid email address'),
   password: zod.string().min(6, 'Password must be at least 6 characters long'),
-  role: zod.enum(['student', 'moderator', 'admin'] as const),
   college: zod.string().min(2, 'College name is required'),
   branch: zod.string().min(2, 'Branch/Major is required'),
   semester: zod.coerce.number().min(1).max(8),
@@ -31,7 +30,6 @@ export const Register: React.FC = () => {
   } = useForm<RegisterFormInput>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
-      role: 'student',
       semester: 1,
     },
   });
@@ -40,8 +38,11 @@ export const Register: React.FC = () => {
     setError(null);
     setLoading(true);
     try {
-      await signup(data.email, data.password, data.fullName, data.role);
-      // For mock or supabase, we save extended details directly using updateProfile if needed or context handles it
+      await signup(data.email, data.password, data.fullName, {
+        college: data.college,
+        branch: data.branch,
+        semester: data.semester,
+      });
       navigate('/dashboard');
     } catch (err: any) {
       console.error(err);
@@ -84,7 +85,7 @@ export const Register: React.FC = () => {
           <div>
             <h2 className="text-3xl font-black text-slate-800 tracking-tight">Get Started</h2>
             <p className="mt-2 text-slate-500 text-sm">
-              Create your student or teacher account
+              Create your student account
             </p>
           </div>
 
@@ -206,20 +207,6 @@ export const Register: React.FC = () => {
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                  Role
-                </label>
-                <select
-                  {...register('role')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-sm transition bg-white"
-                >
-                  <option value="student">Student</option>
-                  <option value="moderator">Moderator</option>
-                  <option value="admin">Admin</option>
-                </select>
               </div>
             </div>
 

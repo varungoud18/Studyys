@@ -16,6 +16,8 @@ export interface UserProfile {
   semester?: number;
 }
 
+type StudyDetails = Pick<UserProfile, 'college' | 'branch' | 'semester'>;
+
 interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
@@ -23,7 +25,7 @@ interface AuthContextType {
   loading: boolean;
   isMock: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (email: string, password: string, fullName: string, role: UserRole) => Promise<void>;
+  signup: (email: string, password: string, fullName: string, details: StudyDetails) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
@@ -178,17 +180,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signup = async (email: string, password: string, fullName: string, role: UserRole) => {
+  // New accounts are always students. The database enforces this too (see supabase_schema.sql).
+  const signup = async (email: string, password: string, fullName: string, details: StudyDetails) => {
     setLoading(true);
     if (isMock) {
       const mockProf: UserProfile = {
         id: `mock-id-${Math.random().toString(36).substr(2, 9)}`,
         email,
         full_name: fullName,
-        role,
-        bio: `${role.charAt(0).toUpperCase() + role.slice(1)} Account`,
-        college: 'Engineering College',
-        semester: 1,
+        role: 'student',
+        bio: 'Student Account',
+        ...details,
         avatar_url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
       };
       setProfile(mockProf);
@@ -204,7 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       options: {
         data: {
           full_name: fullName,
-          role: role,
+          ...details,
         },
       },
     });
@@ -214,19 +216,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw error;
     }
 
-    // In a normal flow, Supabase trigger inserts profile, but in case there is no trigger we can insert manually:
-    if (data.user) {
-      const newProfile: UserProfile = {
-        id: data.user.id,
-        email,
-        full_name: fullName,
-        role,
-      };
-      try {
-        await supabase.from('profiles').upsert(newProfile);
-      } catch (dbErr) {
-        console.error('Failed to create profile directly, trigger might handle it:', dbErr);
-      }
+    // The database trigger creates the profile. If we are already signed in, save the study details too.
+    if (data.user && data.session) {
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update(details)
+        .eq('id', data.user.id);
+      if (profileError) console.error('Failed to save study details:', profileError);
+      await fetchProfile(data.user.id);
     }
     setLoading(false);
   };

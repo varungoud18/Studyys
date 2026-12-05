@@ -168,6 +168,20 @@ export const Upload: React.FC = () => {
         setFiles(updated);
         const filesKey = profile ? `studyys_${profile.id}_files` : 'studyys_files';
         localStorage.setItem(filesKey, JSON.stringify(updated));
+
+        if (profile) {
+          const histKey = `studyys_${profile.id}_history`;
+          const historyList = JSON.parse(localStorage.getItem(histKey) || '[]');
+          historyList.unshift({
+            id: `hist-${Date.now()}`,
+            type: 'PDF Upload',
+            title: file.name,
+            detail: `Uploaded successfully (${extractedPages.length} pages)`,
+            subject: selectedSubject,
+            date: new Date().toLocaleDateString(),
+          });
+          localStorage.setItem(histKey, JSON.stringify(historyList));
+        }
         setLoading(false);
       } else {
         // --- Step 2: Upload file to Supabase storage ---

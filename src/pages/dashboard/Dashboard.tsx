@@ -379,9 +379,6 @@ export const Dashboard: React.FC = () => {
               <h3 className="font-bold text-slate-800 dark:text-slate-100">Weekly Study Trends</h3>
               <p className="text-xs text-slate-400 dark:text-slate-500">Hours spent utilizing AI and reviewing materials</p>
             </div>
-            <span className="text-xs font-semibold text-brand-600 bg-brand-50 border border-brand-100 dark:bg-brand-500/10 dark:text-brand-400 dark:border-brand-500/20 rounded-lg px-2.5 py-1 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> +14.2% this week
-            </span>
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">

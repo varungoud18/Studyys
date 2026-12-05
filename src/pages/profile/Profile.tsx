@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../../services/supabase';
 import { useAuth } from '../../context/AuthContext';
 import {
   User,
@@ -16,7 +17,8 @@ import {
 } from 'lucide-react';
 
 export const Profile: React.FC = () => {
-  const { profile, updateProfile } = useAuth();
+  const { profile, updateProfile, isMock } = useAuth();
+  const [stats, setStats] = useState({ uploads: 0, quizzes: 0, questions: 0, bestScore: 0, notes: 0 });
   
   // Form states
   const [name, setName] = useState(profile?.full_name || '');
@@ -27,6 +29,46 @@ export const Profile: React.FC = () => {
   
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+
+    const loadStats = async () => {
+      const read = (key: string) => JSON.parse(localStorage.getItem(key) || '[]');
+      // The shared library is stored in the browser in both modes
+      const sampleIds = ['n-1', 'n-2', 'n-3'];
+      const notes = read('studyys_library').filter(
+        (n: any) => n.user_name === profile.full_name && !sampleIds.includes(n.id)
+      ).length;
+
+      if (isMock) {
+        const attempts = read(`studyys_${profile.id}_quiz_attempts`);
+        setStats({
+          uploads: read(`studyys_${profile.id}_files`).length,
+          quizzes: attempts.length,
+          questions: Number(localStorage.getItem(`studyys_${profile.id}_questions`) || 0),
+          bestScore: Math.max(0, ...attempts.map((a: any) => a.score)),
+          notes,
+        });
+        return;
+      }
+
+      const [docs, attempts, questions] = await Promise.all([
+        supabase.from('documents').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
+        supabase.from('quiz_attempts').select('score').eq('user_id', profile.id),
+        supabase.from('questions').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
+      ]);
+      setStats({
+        uploads: docs.count || 0,
+        quizzes: attempts.data?.length || 0,
+        questions: questions.count || 0,
+        bestScore: Math.max(0, ...(attempts.data || []).map((a: any) => a.score)),
+        notes,
+      });
+    };
+
+    loadStats().catch((err) => console.error('Error loading profile stats:', err));
+  }, [profile, isMock]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,10 +93,10 @@ export const Profile: React.FC = () => {
   };
 
   const badges = [
-    { name: 'Alpha Reader', desc: 'Uploaded 5+ PDFs', earned: true, icon: FileText, color: 'text-blue-500 bg-blue-50 border-blue-100 dark:bg-blue-950/20 dark:border-blue-900/50' },
-    { name: 'Gemini Scholar', desc: 'Asked AI 20+ questions', earned: true, icon: Sparkles, color: 'text-purple-500 bg-purple-50 border-purple-100 dark:bg-purple-950/20 dark:border-purple-900/50' },
-    { name: 'Test Master', desc: 'Scored 90%+_ on any quiz', earned: true, icon: Award, color: 'text-amber-500 bg-amber-50 border-amber-100 dark:bg-amber-950/20 dark:border-amber-900/50' },
-    { name: 'Tutor Assistant', desc: 'Shared notes in library', earned: false, icon: GraduationCap, color: 'text-slate-400 bg-slate-50 border-slate-200 dark:bg-slate-900 dark:border-slate-800' },
+    { name: 'Alpha Reader', desc: 'Uploaded 5+ PDFs', earned: stats.uploads >= 5, icon: FileText, color: 'text-blue-500 bg-blue-50 border-blue-100 dark:bg-blue-950/20 dark:border-blue-900/50' },
+    { name: 'Gemini Scholar', desc: 'Asked AI 20+ questions', earned: stats.questions >= 20, icon: Sparkles, color: 'text-purple-500 bg-purple-50 border-purple-100 dark:bg-purple-950/20 dark:border-purple-900/50' },
+    { name: 'Test Master', desc: 'Scored 90%+ on any quiz', earned: stats.bestScore >= 90, icon: Award, color: 'text-amber-500 bg-amber-50 border-amber-100 dark:bg-amber-950/20 dark:border-amber-900/50' },
+    { name: 'Tutor Assistant', desc: 'Shared notes in library', earned: stats.notes > 0, icon: GraduationCap, color: 'text-slate-400 bg-slate-50 border-slate-200 dark:bg-slate-900 dark:border-slate-800' },
   ];
 
   return (
@@ -94,15 +136,15 @@ export const Profile: React.FC = () => {
 
             <div className="grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-slate-800 pt-4 text-center">
               <div>
-                <p className="text-sm font-black text-slate-800 dark:text-slate-100">12</p>
+                <p className="text-sm font-black text-slate-800 dark:text-slate-100">{stats.uploads}</p>
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase mt-0.5">Uploads</p>
               </div>
               <div>
-                <p className="text-sm font-black text-slate-800 dark:text-slate-100">9</p>
+                <p className="text-sm font-black text-slate-800 dark:text-slate-100">{stats.quizzes}</p>
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase mt-0.5">Quizzes</p>
               </div>
               <div>
-                <p className="text-sm font-black text-slate-800 dark:text-slate-100">3</p>
+                <p className="text-sm font-black text-slate-800 dark:text-slate-100">{badges.filter((b) => b.earned).length}</p>
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase mt-0.5">Badges</p>
               </div>
             </div>
@@ -124,7 +166,7 @@ export const Profile: React.FC = () => {
                       badge.earned ? 'bg-white border-slate-100 dark:bg-slate-850 dark:border-slate-800' : 'bg-slate-50/50 border-slate-200 opacity-60 dark:bg-slate-900/50 dark:border-slate-805'
                     }`}
                   >
-                    <div className={`p-2 rounded-lg border ${badge.color}`}>
+                    <div className={`p-2 rounded-lg border ${badge.color} ${badge.earned ? '' : 'grayscale'}`}>
                       <Icon className="w-4 h-4" />
                     </div>
                     <div>
